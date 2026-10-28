@@ -1,15 +1,17 @@
 <template>
     <main ref="videoPage" class="checkin-video-page">
-        <!-- 模块一：接口动态视频，不展示接口返回的封面或简介信息。 -->
+        <!-- 页面内播放；TBS/X5 使用 h5-page 同层模式，其他内核忽略该扩展属性。 -->
         <video
             v-if="hasVideo && !useNativeVideo"
             v-show="!hasVideoError"
             ref="videoPlayer"
             class="checkin-video-player"
             :src="videoInfo.video_url"
+            :controls="false"
             loop
-            playsinline
-            webkit-playsinline
+            playsinline="true"
+            webkit-playsinline="true"
+            x5-video-player-type="h5-page"
             preload="auto"
             disablepictureinpicture
             controlslist="nodownload noplaybackrate noremoteplayback"
@@ -37,31 +39,74 @@
         <!-- 模块二：视频叠层，保证关闭控件在浅色视频上仍清晰可读。 -->
         <div class="checkin-video-vignette" aria-hidden="true"></div>
 
-        <!-- 模块三：到达接口 watch_seconds 后才可关闭；关闭动作触发签到提交。 -->
-        <button
-            type="button"
-            class="checkin-video-close"
-            :class="{ 'is-ready': canClose }"
-            :aria-label="$t('关闭视频')"
-            @click="handleClose"
-        >
-            <span class="checkin-video-countdown">{{ formattedRemainingSeconds }}</span>
-            <span>{{ $t('关闭视频') }}</span>
-        </button>
+        <!-- 下载只属于 H5；钱包直接复制，浏览器始终保留复制备用入口。 -->
+        <div v-if="hasVideo && !useNativeVideo" class="checkin-video-actions">
+            <button
+                type="button"
+                class="checkin-video-save"
+                :disabled="isCopyingVideoLink || isPreparingVideoDownload"
+                @click="handleSaveVideo"
+            >
+                <img v-if="isWalletBrowser" src="@img/mine-copy-link.svg" alt="" />
+                <svg v-else viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span v-if="isWalletBrowser">{{ $t('复制视频链接') }}</span>
+                <span v-else-if="isPreparingVideoDownload">
+                    {{ $t('准备下载') }}{{ videoDownloadProgress === null ? '…' : ' ' + videoDownloadProgress + '%' }}
+                </span>
+                <span v-else>{{ $t('下载视频') }}</span>
+            </button>
+            <button
+                v-if="isPreparingVideoDownload"
+                type="button"
+                class="checkin-video-copy-backup"
+                @click="cancelVideoDownload"
+            >
+                {{ $t('取消下载') }}
+            </button>
+            <button
+                v-if="!isWalletBrowser"
+                type="button"
+                class="checkin-video-copy-backup"
+                :disabled="isCopyingVideoLink"
+                @click="copyVideoLink"
+            >
+                {{ $t('无法下载？复制链接') }}
+            </button>
+            <p v-if="videoDownloadReady && !isWalletBrowser" class="checkin-video-download-hint" role="status">
+                {{ $t('若未开始下载，请再次点击下载视频') }}
+            </p>
+            <p v-if="videoLinkCopied" class="checkin-video-copy-success" role="status">{{ $t('复制成功') }}</p>
+        </div>
 
-        <!-- 手动切换全屏；容器全屏可保留签到倒计时与关闭入口。 -->
-        <button
-            v-if="hasVideo && !hasVideoError && fullscreenSupported"
-            type="button"
-            class="checkin-video-fullscreen"
-            :class="{ 'is-active': isFullscreen }"
-            :aria-label="isFullscreen ? $t('退出全屏') : $t('全屏播放')"
-            :aria-pressed="String(isFullscreen)"
-            :title="isFullscreen ? $t('退出全屏') : $t('全屏播放')"
-            @click="toggleFullscreen"
-        >
-            <span class="checkin-video-fullscreen-icon" aria-hidden="true"></span>
-        </button>
+        <div class="checkin-video-controls">
+            <!-- 到达接口 watch_seconds 后才可关闭；关闭动作触发签到提交。 -->
+            <button
+                type="button"
+                class="checkin-video-close"
+                :class="{ 'is-ready': canClose }"
+                :aria-label="$t('关闭视频')"
+                @click="handleClose"
+            >
+                <span class="checkin-video-countdown">{{ formattedRemainingSeconds }}</span>
+                <span>{{ $t('关闭视频') }}</span>
+            </button>
+
+            <!-- 容器全屏可保留签到倒计时、下载与关闭入口。 -->
+            <button
+                v-if="hasVideo && !hasVideoError && fullscreenSupported"
+                type="button"
+                class="checkin-video-fullscreen"
+                :class="{ 'is-active': isFullscreen }"
+                :aria-label="isFullscreen ? $t('退出全屏') : $t('全屏播放')"
+                :aria-pressed="String(isFullscreen)"
+                :title="isFullscreen ? $t('退出全屏') : $t('全屏播放')"
+                @click="toggleFullscreen"
+            >
+                <span class="checkin-video-fullscreen-icon" aria-hidden="true"></span>
+            </button>
+        </div>
 
         <!-- 自动播放被浏览器拦截时，提供无原生控件的继续播放入口。 -->
         <button
@@ -73,6 +118,30 @@
         >
             <img src="@img/home-checkin-play.png" alt="" />
         </button>
+
+        <!-- 不挂载到 body，容器全屏时仍能长按选择并复制。 -->
+        <van-popup
+            v-if="!useNativeVideo"
+            v-model="showVideoLinkFallback"
+            class="transfer-popup checkin-video-link-popup"
+            round
+        >
+            <p class="checkin-video-link-title">{{ $t('复制视频链接') }}</p>
+            <p class="checkin-video-link-hint">{{ $t('复制失败，请长按下方链接复制') }}</p>
+            <textarea
+                ref="videoLinkText"
+                class="checkin-video-link-text"
+                :value="videoLink"
+                :aria-label="$t('复制视频链接')"
+                readonly
+                rows="3"
+                @focus="selectVideoLink"
+                @click="selectVideoLink"
+            ></textarea>
+            <button type="button" class="common-btn" @click="showVideoLinkFallback = false">
+                {{ $t('关闭') }}
+            </button>
+        </van-popup>
     </main>
 </template>
 
@@ -83,6 +152,13 @@ import {
     sendNativeCheckinVideo,
     createNativeCheckinRequestId,
 } from '@/utils/nativeCheckinVideo'
+import {
+    isVideoWalletBrowser,
+    resolveVideoLink,
+    prepareVideoDownload,
+    requestVideoDownload,
+    releaseVideoDownload,
+} from '@/utils/videoDownload'
 
 const CHECKIN_VIDEO_INFO_KEY = 'aix-checkin-video-info'
 const CHECKIN_SUCCESS_PENDING_KEY = 'aix-checkin-success-pending'
@@ -111,11 +187,22 @@ export default {
             nativeVideoPending: false,
             nativeVideoPresented: false,
             nativeOpenTimer: null,
+            isWalletBrowser: false,
+            isCopyingVideoLink: false,
+            showVideoLinkFallback: false,
+            videoLinkCopied: false,
+            copyFeedbackTimer: null,
+            isPreparingVideoDownload: false,
+            videoDownloadProgress: null,
+            videoDownloadReady: false,
         }
     },
     computed: {
         hasVideo() {
             return Boolean(this.videoInfo.video_url)
+        },
+        videoLink() {
+            return resolveVideoLink(this.videoInfo.video_url)
         },
         // 配置加载完成后，只有倒计时结束（或视频不可用）才允许离开。
         canClose() {
@@ -127,12 +214,17 @@ export default {
         },
     },
     mounted() {
+        this.updateVideoWalletEnvironment()
+        window.addEventListener('ethereum#initialized', this.updateVideoWalletEnvironment)
         window.addEventListener(NATIVE_CHECKIN_VIDEO_EVENT, this.handleNativeVideoResult)
         this.addFullscreenListeners()
         this.loadVideoInfo()
     },
     beforeDestroy() {
         this._videoDisposed = true
+        this.clearVideoDownload()
+        if (this.copyFeedbackTimer) window.clearTimeout(this.copyFeedbackTimer)
+        window.removeEventListener('ethereum#initialized', this.updateVideoWalletEnvironment)
         window.removeEventListener(NATIVE_CHECKIN_VIDEO_EVENT, this.handleNativeVideoResult)
         this.clearNativeOpenTimer()
         if (this.nativeRequestId && supportsNativeCheckinVideo()) {
@@ -148,6 +240,112 @@ export default {
         this.removeFullscreenListeners()
     },
     methods: {
+        updateVideoWalletEnvironment() {
+            this.isWalletBrowser = isVideoWalletBrowser()
+            if (this.isWalletBrowser) this.clearVideoDownload()
+        },
+        async handleSaveVideo() {
+            if (this.useNativeVideo || this.isCopyingVideoLink || this.isPreparingVideoDownload || this._videoDisposed) return
+            // Provider 可能延后注入，点击时再确认一次，无需连接或授权钱包。
+            this.updateVideoWalletEnvironment()
+            if (this.isWalletBrowser) {
+                this.copyVideoLink()
+                return
+            }
+            if (!this.videoLink) {
+                this.$toast(this.$t('视频链接不可用'))
+                return
+            }
+            const source = this.videoLink
+            let task = null
+            try {
+                if (this._preparedVideoDownload && this._preparedVideoDownload.source !== source) {
+                    this.clearVideoDownload()
+                }
+                if (!this._preparedVideoDownload) {
+                    this.isPreparingVideoDownload = true
+                    this.videoDownloadProgress = null
+                    task = prepareVideoDownload(source, progress => {
+                        if (!this._videoDisposed && this._videoDownloadTask === task) this.videoDownloadProgress = progress
+                    })
+                    this._videoDownloadTask = task
+                    const prepared = await task.promise
+                    if (this._videoDisposed || this._videoDownloadTask !== task || this.videoLink !== source) {
+                        releaseVideoDownload(prepared)
+                        return
+                    }
+                    this._preparedVideoDownload = prepared
+                    this.videoDownloadReady = true
+                }
+                // 保留 Blob，异步触发若被浏览器拦截，再次点击可在用户手势内立即保存。
+                if (!requestVideoDownload(this._preparedVideoDownload, this.$refs.videoPage)) {
+                    throw new Error('Browser download is unsupported')
+                }
+            } catch (error) {
+                if (this._videoDisposed || (task && this._videoDownloadTask !== task)) return
+                console.log('[CheckinVideo] 准备或发起浏览器下载失败', error)
+                this.$toast(this.$t(error.code === 'TOO_LARGE'
+                    ? '视频文件较大，请复制链接下载'
+                    : '浏览器未能发起下载，请复制视频链接'))
+            } finally {
+                if (!task || this._videoDownloadTask === task) {
+                    this._videoDownloadTask = null
+                    this.isPreparingVideoDownload = false
+                    this.videoDownloadProgress = null
+                }
+            }
+        },
+        cancelVideoDownload() {
+            const task = this._videoDownloadTask
+            this._videoDownloadTask = null
+            if (task) task.cancel()
+            this.isPreparingVideoDownload = false
+            this.videoDownloadProgress = null
+        },
+        clearVideoDownload() {
+            this.cancelVideoDownload()
+            releaseVideoDownload(this._preparedVideoDownload)
+            this._preparedVideoDownload = null
+            this.videoDownloadReady = false
+        },
+        async copyVideoLink() {
+            if (this.useNativeVideo || this.isCopyingVideoLink) return
+            this.cancelVideoDownload()
+            if (!this.videoLink) {
+                this.$toast(this.$t('视频链接不可用'))
+                return
+            }
+            this.isCopyingVideoLink = true
+            try {
+                await this.$copyText(this.videoLink, this.$refs.videoPage)
+                if (!this._videoDisposed) {
+                    if (this.isFullscreen) {
+                        // 全屏子树之外的全局提示不可见，在视频控件内反馈。
+                        this.videoLinkCopied = true
+                        if (this.copyFeedbackTimer) window.clearTimeout(this.copyFeedbackTimer)
+                        this.copyFeedbackTimer = window.setTimeout(() => {
+                            this.videoLinkCopied = false
+                            this.copyFeedbackTimer = null
+                        }, 2000)
+                    } else {
+                        this.$messageTip.success(this.$t('复制成功'))
+                    }
+                }
+            } catch (error) {
+                console.log('[CheckinVideo] 复制视频链接失败', error)
+                if (!this._videoDisposed) {
+                    this.needsUserPlay = true
+                    this.pauseVideo()
+                    this.pauseCountdown()
+                    this.showVideoLinkFallback = true
+                }
+            } finally {
+                if (!this._videoDisposed) this.isCopyingVideoLink = false
+            }
+        },
+        selectVideoLink(event) {
+            event.target.select()
+        },
         async loadVideoInfo() {
             const cachedInfo = this.getCachedVideoInfo()
             if (cachedInfo && cachedInfo.video_url) {
@@ -178,6 +376,7 @@ export default {
             }
         },
         applyVideoInfo(info) {
+            this.clearVideoDownload()
             this.useNativeVideo = supportsNativeCheckinVideo()
             this.videoInfo = {
                 video_url: String(info.video_url || ''),
@@ -345,8 +544,7 @@ export default {
                 page.requestFullscreen ||
                 page.webkitRequestFullscreen ||
                 page.mozRequestFullScreen ||
-                page.msRequestFullscreen ||
-                video.webkitEnterFullscreen
+                page.msRequestFullscreen
             )
         },
         addFullscreenListeners() {
@@ -378,18 +576,6 @@ export default {
                 (video && video.webkitDisplayingFullscreen)
             )
         },
-        openNativeVideoFullscreen(video) {
-            if (!video || !video.webkitEnterFullscreen) return false
-
-            try {
-                video.webkitEnterFullscreen()
-                this.isFullscreen = true
-                return true
-            } catch (error) {
-                console.log('打开原生视频全屏失败', error)
-                return false
-            }
-        },
         async toggleFullscreen() {
             const page = this.$refs.videoPage
             const video = this.$refs.videoPlayer
@@ -404,21 +590,22 @@ export default {
                 let request
                 if (page.requestFullscreen) {
                     request = page.requestFullscreen()
-                } else if (video.webkitEnterFullscreen) {
-                    this.openNativeVideoFullscreen(video)
-                    return
                 } else if (page.webkitRequestFullscreen) {
                     request = page.webkitRequestFullscreen()
                 } else if (page.mozRequestFullScreen) {
                     request = page.mozRequestFullScreen()
                 } else if (page.msRequestFullscreen) {
                     request = page.msRequestFullscreen()
+                } else {
+                    this.fullscreenSupported = false
+                    return
                 }
 
                 if (request && typeof request.then === 'function') await request
             } catch (error) {
-                if (this.openNativeVideoFullscreen(video)) return
+                // 不能降级到 video 自身的系统全屏，否则整套 H5 控件会消失。
                 console.log('切换全屏失败', error)
+                if (!this._videoDisposed) this.$toast(this.$t('当前浏览器无法全屏，请在页面内观看'))
             }
         },
         async exitFullscreen() {
@@ -570,9 +757,10 @@ export default {
 </script>
 
 <style scoped lang="less">
-// 独立签到视频页：不显示系统状态栏与通用导航，只保留设计稿中的视频和关闭胶囊。
+// 独立签到视频页：视频上叠放下载、全屏和关闭控件。
 .checkin-video-page {
     position: relative;
+    isolation: isolate;
     width: 750px;
     height: 1624px;
     min-height: 100vh;
@@ -609,6 +797,9 @@ export default {
     }
 
     .checkin-video-player {
+        z-index: 0;
+        // 播放操作使用自定义按钮，避免点击视频触发浏览器的原生播放操作。
+        pointer-events: none;
         object-fit: cover;
         object-position: center;
     }
@@ -648,84 +839,208 @@ export default {
         background: linear-gradient(180deg, rgba(1, 5, 12, 0.46) 0%, rgba(1, 5, 12, 0) 20%, rgba(1, 5, 12, 0) 72%, rgba(1, 5, 12, 0.28) 100%);
     }
 
-    .checkin-video-fullscreen {
+    .checkin-video-actions {
         position: absolute;
         top: 30px;
-        right: 218px;
+        top: calc(30px + env(safe-area-inset-top, 0px));
+        left: 30px;
         z-index: 3;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        width: 56px;
-        height: 56px;
-        margin: 0;
-        padding: 0;
-        border: 1px solid rgba(255, 255, 255, 0.22);
-        border-radius: 50%;
-        outline: 0;
-        background: rgba(0, 0, 0, 0.22);
-        box-shadow: 0 6px 16px rgba(0, 0, 0, 0.18);
-        backdrop-filter: blur(16px);
-        -webkit-backdrop-filter: blur(16px);
-        transition: transform 0.16s ease, background 0.16s ease;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        max-width: 300px;
 
-        &:active {
-            transform: scale(0.92);
+        button {
+            max-width: 100%;
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            border-radius: 28px;
+            color: #FFFFFF;
+            background: rgba(0, 0, 0, 0.35);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            overflow-wrap: break-word;
+
+            &:active {
+                transform: scale(0.96);
+            }
+
+            &:disabled {
+                opacity: 0.6;
+            }
         }
 
-        &.is-active {
-            background: rgba(41, 117, 255, 0.42);
+        .checkin-video-save {
+            display: flex;
+            align-items: center;
+            min-height: 56px;
+            padding: 12px 20px;
+            font-size: 24px;
+            line-height: 1.35;
+            text-align: left;
+
+            img,
+            svg {
+                flex: 0 0 26px;
+                width: 26px;
+                height: 26px;
+                margin-right: 10px;
+            }
+
+            span {
+                min-width: 0;
+            }
         }
 
-        .checkin-video-fullscreen-icon {
-            width: 24px;
-            height: 24px;
-            background:
-                linear-gradient(#FFFFFF, #FFFFFF) left top / 10px 3px no-repeat,
-                linear-gradient(#FFFFFF, #FFFFFF) left top / 3px 10px no-repeat,
-                linear-gradient(#FFFFFF, #FFFFFF) right top / 10px 3px no-repeat,
-                linear-gradient(#FFFFFF, #FFFFFF) right top / 3px 10px no-repeat,
-                linear-gradient(#FFFFFF, #FFFFFF) left bottom / 10px 3px no-repeat,
-                linear-gradient(#FFFFFF, #FFFFFF) left bottom / 3px 10px no-repeat,
-                linear-gradient(#FFFFFF, #FFFFFF) right bottom / 10px 3px no-repeat,
-                linear-gradient(#FFFFFF, #FFFFFF) right bottom / 3px 10px no-repeat;
+        .checkin-video-copy-backup {
+            margin-top: 12px;
+            padding: 10px 16px;
+            font-size: 20px;
+            line-height: 1.4;
+            text-align: left;
+        }
+
+        .checkin-video-download-hint,
+        .checkin-video-copy-success {
+            margin: 12px 0 0;
+            padding: 10px 16px;
+            border-radius: 20px;
+            color: #FFFFFF;
+            background: rgba(0, 0, 0, 0.6);
+            font-size: 24px;
+            line-height: 1.4;
         }
     }
 
-    .checkin-video-close {
-        position: absolute;
-        top: 30px;
-        right: 30px;
-        z-index: 3;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 12px;
-        min-width: 170px;
-        height: 56px;
-        margin: 0;
-        padding: 0 22px;
-        border: 1px solid rgba(255, 255, 255, 0.22);
-        border-radius: 999px;
-        outline: 0;
-        color: #FFFFFF;
-        font-size: 24px;
-        font-weight: 400;
-        line-height: 1;
-        white-space: nowrap;
-        background: rgba(0, 0, 0, 0.22);
-        box-shadow: 0 6px 16px rgba(0, 0, 0, 0.18);
-        backdrop-filter: blur(16px);
-        -webkit-backdrop-filter: blur(16px);
+    .checkin-video-link-popup {
+        width: 630px;
+        max-width: 90%;
+        box-sizing: border-box;
+        padding: 32px;
 
-        &.is-ready {
-            border-color: rgba(255, 255, 255, 0.28);
-            background: rgba(0, 0, 0, 0.34);
+        .checkin-video-link-title {
+            margin: 0 0 20px;
+            font-size: 30px;
+            color: #FFFFFF;
         }
 
-        .checkin-video-countdown {
-            min-width: 30px;
-            font-variant-numeric: tabular-nums;
+        .checkin-video-link-hint {
+            margin: 0 0 24px;
+            font-size: 24px;
+            line-height: 1.5;
+            color: rgba(255, 255, 255, 0.72);
+        }
+
+        .checkin-video-link-text {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.24);
+            border-radius: 16px;
+            font-size: 24px;
+            line-height: 1.5;
+            color: #FFFFFF;
+            background: rgba(255, 255, 255, 0.08);
+            resize: none;
+            user-select: text;
+            -webkit-user-select: text;
+            -webkit-touch-callout: default;
+        }
+
+        .common-btn {
+            width: 100%;
+            margin-top: 28px;
+            padding: 20px;
+            border: 0;
+            font-size: 28px;
+            line-height: 1.4;
+        }
+    }
+
+    .checkin-video-controls {
+        position: absolute;
+        top: 30px;
+        top: calc(30px + env(safe-area-inset-top, 0px));
+        right: 30px;
+        z-index: 3;
+        display: flex;
+        flex-direction: row-reverse;
+        align-items: flex-start;
+        gap: 14px;
+        max-width: calc(100% - 370px);
+
+        .checkin-video-fullscreen {
+            display: inline-flex;
+            flex: 0 0 56px;
+            align-items: center;
+            justify-content: center;
+            width: 56px;
+            height: 56px;
+            margin: 0;
+            padding: 0;
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            border-radius: 50%;
+            outline: 0;
+            background: rgba(0, 0, 0, 0.22);
+            box-shadow: 0 6px 16px rgba(0, 0, 0, 0.18);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            transition: transform 0.16s ease, background 0.16s ease;
+
+            &:active {
+                transform: scale(0.92);
+            }
+
+            &.is-active {
+                background: rgba(41, 117, 255, 0.42);
+            }
+
+            .checkin-video-fullscreen-icon {
+                width: 24px;
+                height: 24px;
+                background:
+                    linear-gradient(#FFFFFF, #FFFFFF) left top / 10px 3px no-repeat,
+                    linear-gradient(#FFFFFF, #FFFFFF) left top / 3px 10px no-repeat,
+                    linear-gradient(#FFFFFF, #FFFFFF) right top / 10px 3px no-repeat,
+                    linear-gradient(#FFFFFF, #FFFFFF) right top / 3px 10px no-repeat,
+                    linear-gradient(#FFFFFF, #FFFFFF) left bottom / 10px 3px no-repeat,
+                    linear-gradient(#FFFFFF, #FFFFFF) left bottom / 3px 10px no-repeat,
+                    linear-gradient(#FFFFFF, #FFFFFF) right bottom / 10px 3px no-repeat,
+                    linear-gradient(#FFFFFF, #FFFFFF) right bottom / 3px 10px no-repeat;
+            }
+        }
+
+        .checkin-video-close {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            min-width: 170px;
+            max-width: calc(100% - 70px);
+            min-height: 56px;
+            margin: 0;
+            padding: 12px 22px;
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            border-radius: 999px;
+            outline: 0;
+            color: #FFFFFF;
+            font-size: 24px;
+            font-weight: 400;
+            line-height: 1.3;
+            background: rgba(0, 0, 0, 0.22);
+            box-shadow: 0 6px 16px rgba(0, 0, 0, 0.18);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+
+            &.is-ready {
+                border-color: rgba(255, 255, 255, 0.28);
+                background: rgba(0, 0, 0, 0.34);
+            }
+
+            .checkin-video-countdown {
+                flex-shrink: 0;
+                min-width: 30px;
+                font-variant-numeric: tabular-nums;
+            }
         }
     }
 

@@ -501,5 +501,16 @@
     "赎回申请已提交": "Đã gửi yêu cầu hoàn vốn",
     "赎回申请失败，请重试": "Gửi yêu cầu hoàn vốn thất bại. Vui lòng thử lại",
     "今日量化收益": "Thu nhập giao dịch định lượng hôm nay",
-    "今日社区收益": "Thu nhập cộng đồng hôm nay"
+    "今日社区收益": "Thu nhập cộng đồng hôm nay",
+    "下载视频": "Tải video xuống",
+    "准备下载": "Đang chuẩn bị tải xuống",
+    "取消下载": "Hủy tải xuống",
+    "若未开始下载，请再次点击下载视频": "Nếu chưa bắt đầu tải xuống, hãy nhấn Tải video xuống lần nữa",
+    "视频文件较大，请复制链接下载": "Tệp video có dung lượng lớn. Vui lòng sao chép liên kết để tải xuống",
+    "复制视频链接": "Sao chép liên kết video",
+    "无法下载？复制链接": "Không tải được? Sao chép liên kết",
+    "视频链接不可用": "Liên kết video không khả dụng",
+    "浏览器未能发起下载，请复制视频链接": "Trình duyệt không thể bắt đầu tải xuống. Vui lòng sao chép liên kết video",
+    "复制失败，请长按下方链接复制": "Sao chép thất bại. Vui lòng nhấn giữ liên kết bên dưới để sao chép",
+    "当前浏览器无法全屏，请在页面内观看": "Trình duyệt này không thể phát toàn màn hình. Vui lòng xem video ngay trên trang"
 }

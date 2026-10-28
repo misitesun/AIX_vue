@@ -501,5 +501,16 @@
     "赎回申请已提交": "Redemption request submitted",
     "赎回申请失败，请重试": "Redemption request failed. Please try again",
     "今日量化收益": "Today’s quantitative trading income",
-    "今日社区收益": "Today’s community income"
+    "今日社区收益": "Today’s community income",
+    "下载视频": "Download video",
+    "准备下载": "Preparing download",
+    "取消下载": "Cancel download",
+    "若未开始下载，请再次点击下载视频": "If the download hasn’t started, tap Download video again",
+    "视频文件较大，请复制链接下载": "The video file is large. Copy the link to download it",
+    "复制视频链接": "Copy video link",
+    "无法下载？复制链接": "Unable to download? Copy link",
+    "视频链接不可用": "Video link unavailable",
+    "浏览器未能发起下载，请复制视频链接": "The browser could not start the download. Please copy the video link",
+    "复制失败，请长按下方链接复制": "Copy failed. Press and hold the link below to copy it",
+    "当前浏览器无法全屏，请在页面内观看": "Full-screen playback is unavailable in this browser. Please watch within the page"
 }
