@@ -49,7 +49,7 @@
                     </div>
                 </header>
 
-                <!-- 模块二：入金订单列表，字段结构可直接替换为接口返回 -->
+                <!-- 模块二：入金订单列表 -->
                 <section class="deposit-order-list-section">
                     <div v-if="orders.length" class="deposit-order-list">
                         <article v-for="order in orders" :key="order.id" class="deposit-order-card">
@@ -81,35 +81,61 @@
                                 </div>
                             </div>
 
-                            <div v-if="Number(order.gift_amount) > 0" class="deposit-order-gift">
-                                <span>{{ $t('赠送本金') }}</span>
-                                <span class="deposit-order-gift-value">{{ order.gift_amount }} USDT</span>
+                            <div
+                                v-if="order.reinvest_from_id > 0 || Number(order.gift_amount) > 0"
+                                class="deposit-order-details"
+                            >
+                                <div v-if="order.reinvest_from_id > 0" class="deposit-order-reinvest-label">
+                                    {{ $t('复投订单') }}
+                                </div>
+                                <div v-if="Number(order.gift_amount) > 0" class="deposit-order-gift">
+                                    <span>{{ $t('赠送本金') }}</span>
+                                    <span class="deposit-order-gift-value">{{ order.gift_amount }} USDT</span>
+                                </div>
                             </div>
 
                             <div v-if="hasManualRedeem(order)" class="deposit-order-redeem">
-                                <div class="deposit-order-redeem-heading df-aic-jusb">
-                                    <span v-if="order.redeem_status == 1" class="deposit-order-redeem-status">
-                                        {{ $t('审核中') }}
-                                    </span>
-                                    <span v-else-if="order.redeem_status == 2" class="deposit-order-redeem-status">
-                                        {{ $t('已赎回') }}
-                                    </span>
-                                    <div v-else-if="order.redeem_status == 3" class="deposit-order-redeem-rejection">
-                                        <span class="deposit-order-redeem-status rejected">{{ $t('已驳回') }}</span>
-                                        <p v-if="order.redeem_reason" class="deposit-order-redeem-reason">
-                                            {{ $t('驳回原因') }}：{{ order.redeem_reason }}
-                                        </p>
-                                    </div>
-                                    <button
-                                        v-if="canApplyRedeem(order)"
-                                        type="button"
-                                        class="deposit-order-redeem-button"
-                                        :disabled="redeemingOrderId !== null"
-                                        @click="confirmRedeem(order)"
-                                    >
-                                        {{ redeemingOrderId === order.id ? $t('提交中') : (order.redeem_status == 3 ? $t('重新申请') : $t('申请赎回')) }}
-                                    </button>
+                                <span v-if="order.redeem_status == 1" class="deposit-order-redeem-status">
+                                    {{ $t('审核中') }}
+                                </span>
+                                <span v-else-if="order.redeem_status == 2" class="deposit-order-redeem-status">
+                                    {{ $t('已赎回') }}
+                                </span>
+                                <span v-else-if="order.redeem_status == 4" class="deposit-order-redeem-status">
+                                    {{ $t('已复投') }}
+                                </span>
+                                <div v-else-if="order.redeem_status == 3" class="deposit-order-redeem-rejection">
+                                    <span class="deposit-order-redeem-status rejected">{{ $t('已驳回') }}</span>
+                                    <p v-if="order.redeem_reason" class="deposit-order-redeem-reason">
+                                        {{ $t('驳回原因') }}：{{ order.redeem_reason }}
+                                    </p>
                                 </div>
+                                <template v-if="canActOnMaturedOrder(order)">
+                                    <p
+                                        v-if="order.product && Number(order.product.reinvest_gift_rate) > 0"
+                                        class="deposit-order-reinvest-rate"
+                                    >
+                                        {{ $t('复投赠送本金的 {rate}%', { rate: order.product.reinvest_gift_rate }) }}
+                                    </p>
+                                    <div class="deposit-order-actions">
+                                        <button
+                                            type="button"
+                                            class="deposit-order-action-button redeem"
+                                            :disabled="pendingOrderAction !== null"
+                                            @click="confirmOrderAction(order, 'redeem')"
+                                        >
+                                            {{ $t(isSubmitting(order, 'redeem') ? '提交中' : (order.redeem_status == 3 ? '重新申请' : '申请赎回')) }}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="deposit-order-action-button"
+                                            :disabled="pendingOrderAction !== null"
+                                            @click="confirmOrderAction(order, 'reinvest')"
+                                        >
+                                            {{ $t(isSubmitting(order, 'reinvest') ? '提交中' : '复投') }}
+                                        </button>
+                                    </div>
+                                </template>
                                 <div v-if="order.redeem_apply_at" class="deposit-order-redeem-time">
                                     {{ $t('申请时间') }}：{{ order.redeem_apply_at }}
                                 </div>
@@ -152,7 +178,8 @@ export default {
                 },
             },
             orders: [],
-            redeemingOrderId: null,
+            orderListRequestId: 0,
+            pendingOrderAction: null,
         }
     },
     methods: {
@@ -162,15 +189,19 @@ export default {
         changeStatus(status) {
             if (status === this.activeStatus) return
             this.activeStatus = status
+            this.orders = []
             this.mescroll && this.mescroll.resetUpScroll()
         },
         async upCallback(page, mescroll) {
+            const requestId = ++this.orderListRequestId
+            const pageNo = page.num
             try {
                 const res = await this.$http.get('/api/orders', {
                     status: this.activeStatus === 'ongoing' ? 1 : 0,
-                    page_no: page.num,
+                    page_no: pageNo,
                     page_size: Math.min(page.size || 10, 20),
                 })
+                if (requestId !== this.orderListRequestId) return
                 const source = res.code == 200 && res.data && Array.isArray(res.data.orders) ? res.data.orders : []
                 const currentPageOrders = source.map(order => ({
                     id: order.id,
@@ -190,11 +221,13 @@ export default {
                     redeem_reason: order.redeem_reason,
                     redeem_apply_at: order.redeem_apply_at,
                     redeem_audit_at: order.redeem_audit_at,
+                    reinvest_from_id: order.reinvest_from_id,
                 }))
-                if (page.num === 1) this.orders = []
-                this.orders = this.orders.concat(currentPageOrders)
-                this.$nextTick(() => mescroll.endSuccess(source.length))
+                this.orders = pageNo === 1 ? currentPageOrders : this.orders.concat(currentPageOrders)
+                await this.$nextTick()
+                if (requestId === this.orderListRequestId) mescroll.endSuccess(source.length)
             } catch (error) {
+                if (requestId !== this.orderListRequestId) return
                 console.log('理财订单加载失败', error)
                 mescroll.endErr()
             }
@@ -204,50 +237,65 @@ export default {
                 && Number(order.is_redem) === 1
                 && Number(order.is_manual_redeem) === 1
         },
-        canApplyRedeem(order) {
+        canActOnMaturedOrder(order) {
             return this.hasManualRedeem(order) && [0, '0', 3, '3'].includes(order.redeem_status)
         },
-        confirmRedeem(order) {
-            if (this.redeemingOrderId !== null || !this.canApplyRedeem(order)) return
-            this.$dialog.confirm({
-                title: this.$t('确认赎回'),
-                message: this.$t('确定申请赎回该订单吗？审核通过后将退回本金。'),
-                confirmButtonText: this.$t('确认'),
-                cancelButtonText: this.$t('取消'),
-                showCancelButton: true,
-            }).then(() => this.applyRedeem(order)).catch(() => {})
+        isSubmitting(order, type) {
+            const action = this.pendingOrderAction
+            return action && action.submitting && action.orderId === order.id && action.type === type
         },
-        async applyRedeem(order) {
-            if (this.redeemingOrderId !== null || !this.canApplyRedeem(order)) return
-            this.redeemingOrderId = order.id
-            Toast.loading({
-                message: this.$t('提交中'),
-                forbidClick: true,
-                loadingType: 'spinner',
-                duration: 0,
-            })
+        async confirmOrderAction(order, type) {
+            if (this.pendingOrderAction || !this.canActOnMaturedOrder(order)) return
+            const isReinvest = type === 'reinvest'
+            let message = isReinvest
+                ? this.$t('确定用该订单的实付本金复投同一产品吗？')
+                : this.$t('确定申请赎回该订单吗？审核通过后将退回本金。')
+            const rate = order.product && order.product.reinvest_gift_rate
+            if (isReinvest && rate !== undefined && rate !== null && rate !== '') {
+                message += `\n${this.$t('复投赠送本金的 {rate}%', { rate })}`
+            }
+            this.pendingOrderAction = { orderId: order.id, type, submitting: false }
             try {
-                const res = await this.$http.post('/api/orders/redeem', {
-                    order_id: order.id,
+                const confirmed = await this.$dialog.confirm({
+                    title: this.$t(isReinvest ? '确认复投' : '确认赎回'),
+                    message,
+                    allowHtml: false,
+                    confirmButtonText: this.$t('确认'),
+                    cancelButtonText: this.$t('取消'),
+                    showCancelButton: true,
+                }).then(() => true, () => false)
+                if (!confirmed) return
+
+                const currentOrder = this.orders.find(item => item.id === order.id)
+                if (!currentOrder || !this.canActOnMaturedOrder(currentOrder)) return
+                this.pendingOrderAction.submitting = true
+                Toast.loading({
+                    message: this.$t('提交中'),
+                    forbidClick: true,
+                    loadingType: 'spinner',
+                    duration: 0,
                 })
+                const path = isReinvest ? '/api/orders/reinvest' : '/api/orders/redeem'
+                const res = await this.$http.post(path, { order_id: order.id })
                 if (res.code == 200) {
-                    // 申请成功只代表进入待审核状态，本金由后台审核通过后退回。
-                    order.redeem_status = 1
-                    order.redeem_reason = ''
-                    order.redeem_apply_at = null
-                    order.redeem_audit_at = null
-                    this.$messageTip.success(this.$t('赎回申请已提交'))
+                    const updatedOrder = this.orders.find(item => item.id === order.id) || currentOrder
+                    updatedOrder.redeem_status = isReinvest ? 4 : 1
+                    updatedOrder.redeem_reason = ''
+                    updatedOrder.redeem_apply_at = null
+                    updatedOrder.redeem_audit_at = null
+                    this.$messageTip.success(this.$t(isReinvest ? '复投成功' : '赎回申请已提交'))
                     this.mescroll && this.mescroll.resetUpScroll()
                 }
             } catch (error) {
-                console.log('理财订单赎回申请失败', error)
+                console.log(isReinvest ? '理财订单复投失败' : '理财订单赎回申请失败', error)
                 // HTTP 错误由全局拦截器提示；无响应的网络异常在页面补充提示。
                 if (!error || !error.status) {
-                    this.$messageTip.error(this.$t('赎回申请失败，请重试'))
+                    this.$messageTip.error(this.$t(isReinvest ? '复投结果未确认，请查看订单状态' : '赎回申请失败，请重试'))
+                    if (isReinvest && this.mescroll) this.mescroll.resetUpScroll()
                 }
             } finally {
-                this.redeemingOrderId = null
-                Toast.clear()
+                if (this.pendingOrderAction.submitting) Toast.clear()
+                this.pendingOrderAction = null
             }
         },
     },
@@ -480,22 +528,31 @@ export default {
                         }
                     }
 
-                    .deposit-order-gift {
-                        display: flex;
-                        flex-wrap: wrap;
+                    .deposit-order-details {
+                        display: grid;
+                        gap: 12px;
                         margin: 350px 28px 0;
                         padding-bottom: 28px;
-                        align-items: baseline;
-                        justify-content: space-between;
-                        gap: 8px 16px;
                         color: rgba(255, 255, 255, 0.50);
                         font-size: 24px;
                         line-height: 36px;
 
-                        .deposit-order-gift-value {
-                            max-width: 100%;
+                        .deposit-order-reinvest-label {
                             color: #4C91FF;
-                            overflow-wrap: anywhere;
+                        }
+
+                        .deposit-order-gift {
+                            display: flex;
+                            flex-wrap: wrap;
+                            align-items: baseline;
+                            justify-content: space-between;
+                            gap: 8px 16px;
+
+                            .deposit-order-gift-value {
+                                max-width: 100%;
+                                color: #4C91FF;
+                                overflow-wrap: anywhere;
+                            }
                         }
 
                         & + .deposit-order-redeem {
@@ -504,55 +561,71 @@ export default {
                     }
 
                     .deposit-order-redeem {
+                        display: grid;
+                        gap: 12px;
                         margin: 362px 28px 28px;
                         padding-top: 22px;
                         border-top: 1px solid rgba(255, 255, 255, 0.10);
 
-                        .deposit-order-redeem-heading {
-                            flex-wrap: wrap;
+                        .deposit-order-redeem-status {
+                            color: #B7FF2D;
+                            font-size: 26px;
+                            line-height: 38px;
+
+                            &.rejected {
+                                color: #FF8585;
+                            }
+                        }
+
+                        .deposit-order-redeem-rejection {
+                            display: flex;
+                            width: 100%;
+                            align-items: baseline;
                             gap: 16px;
 
                             .deposit-order-redeem-status {
-                                color: #B7FF2D;
-                                font-size: 26px;
-                                line-height: 38px;
-
-                                &.rejected {
-                                    color: #FF8585;
-                                }
+                                flex-shrink: 0;
                             }
 
-                            .deposit-order-redeem-rejection {
-                                display: flex;
-                                width: 100%;
-                                align-items: baseline;
-                                gap: 16px;
-
-                                .deposit-order-redeem-status {
-                                    flex-shrink: 0;
-                                }
-
-                                .deposit-order-redeem-reason {
-                                    flex: 1;
-                                    min-width: 0;
-                                    margin: 0;
-                                    color: #FF8585;
-                                    font-size: 24px;
-                                    line-height: 36px;
-                                    white-space: pre-wrap;
-                                    overflow-wrap: anywhere;
-                                }
+                            .deposit-order-redeem-reason {
+                                flex: 1;
+                                min-width: 0;
+                                margin: 0;
+                                color: #FF8585;
+                                font-size: 24px;
+                                line-height: 36px;
+                                white-space: pre-wrap;
+                                overflow-wrap: anywhere;
                             }
+                        }
 
-                            .deposit-order-redeem-button {
-                                width: 100%;
+                        .deposit-order-reinvest-rate {
+                            margin: 0;
+                            color: #B7FF2D;
+                            font-size: 24px;
+                            line-height: 36px;
+                        }
+
+                        .deposit-order-actions {
+                            display: grid;
+                            grid-template-columns: repeat(2, minmax(0, 1fr));
+                            gap: 16px;
+
+                            .deposit-order-action-button {
                                 min-height: 64px;
-                                padding: 12px 28px;
+                                padding: 12px 20px;
+                                border: 1px solid #B7FF2D;
                                 border-radius: 999px;
                                 background: #B7FF2D;
                                 color: #01050C;
                                 font-size: 26px;
                                 line-height: 38px;
+                                overflow-wrap: anywhere;
+
+                                &.redeem {
+                                    background: transparent;
+                                    color: #B7FF2D;
+                                }
 
                                 &:disabled {
                                     opacity: 0.5;
@@ -562,7 +635,6 @@ export default {
                         }
 
                         .deposit-order-redeem-time {
-                            margin-top: 12px;
                             color: rgba(255, 255, 255, 0.50);
                             font-size: 22px;
                             line-height: 34px;
