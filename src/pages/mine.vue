@@ -240,7 +240,7 @@
         </div>
 
         <!-- 公共模块：固定悬浮底部 TabBar -->
-        <home-tab-bar active="mine" @change="handleTabChange" />
+        <home-tab-bar active="mine" />
     </div>
 </template>
 
@@ -477,16 +477,6 @@ export default {
                 console.log('成员备注保存失败', error)
             } finally {
                 this.isSavingRemark = false
-            }
-        },
-        handleTabChange(tab) {
-            const routeMap = {
-                index: '/index',
-                node: '/node',
-                assets: '/assets',
-            }
-            if (routeMap[tab]) {
-                this.$go(2, routeMap[tab])
             }
         },
         copyText(value) {

@@ -143,6 +143,151 @@ const router = new Router({
             component: () =>
                 import("@/pages/nodeOrders"),
         },
+        // 社区
+        {
+            path: '/community',
+            name: 'community',
+            component: () =>
+                import("@/pages/community"),
+            children: [
+                {
+                    path: 'discovery',
+                    name: 'communityDiscovery',
+                    components: {},
+                },
+                {
+                    path: 'my-community',
+                    name: 'communityMine',
+                    component: () =>
+                        import("@/pages/communityMine"),
+                },
+                {
+                    path: 'my-community/assessment',
+                    name: 'communityAssessment',
+                    component: () =>
+                        import("@/pages/assetRecords"),
+                    props: { assessmentTargetType: 1 },
+                    meta: { assessmentReturnRoute: 'communityMine' },
+                },
+                {
+                    path: 'my-community/new-members',
+                    name: 'communityNewMembers',
+                    component: () =>
+                        import("@/pages/communityNewMembers"),
+                },
+                {
+                    path: 'my-community/live-application/:role(ceo|dean)',
+                    name: 'communityMineLive',
+                    component: () =>
+                        import("@/pages/communityLiveApplication"),
+                    props: true,
+                    children: [
+                        {
+                            path: 'records',
+                            name: 'communityMineLiveRecords',
+                            component: () =>
+                                import("@/pages/communityLiveRecords"),
+                        },
+                    ],
+                },
+                {
+                    path: 'ranking',
+                    name: 'communityRanking',
+                    component: () =>
+                        import("@/pages/communityRanking"),
+                },
+                {
+                    path: 'review',
+                    name: 'communityReview',
+                    component: () =>
+                        import("@/pages/communityReview"),
+                },
+                {
+                    path: 'director',
+                    name: 'communityDirector',
+                    component: () =>
+                        import("@/pages/communityBoard"),
+                    props: { role: 'director' },
+                },
+                {
+                    path: 'director/assessment',
+                    name: 'communityDirectorAssessment',
+                    component: () =>
+                        import("@/pages/assetRecords"),
+                    props: { assessmentTargetType: 3 },
+                    meta: { assessmentReturnRoute: 'communityDirector' },
+                },
+                {
+                    path: 'director/councils/:councilId(\\d+)/communities',
+                    name: 'communityDirectorCouncilCommunities',
+                    component: () =>
+                        import("@/pages/communityOrganizationBrowse"),
+                    props: true,
+                    meta: { organizationBrowseReturnRoute: 'communityDirector' },
+                },
+                {
+                    path: 'director/councils/:councilId(\\d+)/communities/:communityId(\\d+)',
+                    name: 'communityDirectorCouncilCommunity',
+                    component: () =>
+                        import("@/pages/communityOrganizationBrowse"),
+                    props: true,
+                    meta: { organizationBrowseReturnRoute: 'communityDirectorCouncilCommunities' },
+                },
+                {
+                    path: 'director/live-application',
+                    name: 'communityDirectorLive',
+                    component: () =>
+                        import("@/pages/communityLiveApplication"),
+                    props: { role: 'director' },
+                    children: [
+                        {
+                            path: 'records',
+                            name: 'communityDirectorLiveRecords',
+                            component: () =>
+                                import("@/pages/communityLiveRecords"),
+                        },
+                    ],
+                },
+                {
+                    path: 'council',
+                    name: 'communityCouncil',
+                    component: () =>
+                        import("@/pages/communityBoard"),
+                    props: { role: 'councilMember' },
+                },
+                {
+                    path: 'council/assessment',
+                    name: 'communityCouncilAssessment',
+                    component: () =>
+                        import("@/pages/assetRecords"),
+                    props: { assessmentTargetType: 2 },
+                    meta: { assessmentReturnRoute: 'communityCouncil' },
+                },
+                {
+                    path: 'council/communities/:communityId(\\d+)',
+                    name: 'communityCouncilCommunity',
+                    component: () =>
+                        import("@/pages/communityOrganizationBrowse"),
+                    props: true,
+                    meta: { organizationBrowseReturnRoute: 'communityCouncil' },
+                },
+                {
+                    path: 'council/live-application',
+                    name: 'communityCouncilLive',
+                    component: () =>
+                        import("@/pages/communityLiveApplication"),
+                    props: { role: 'councilMember' },
+                    children: [
+                        {
+                            path: 'records',
+                            name: 'communityCouncilLiveRecords',
+                            component: () =>
+                                import("@/pages/communityLiveRecords"),
+                        },
+                    ],
+                },
+            ],
+        },
         // 资产
         {
             path: '/assets',

@@ -37,11 +37,11 @@
                         </div>
                         <img src="@common/nav-arrow.png" alt="" class="img-20 ml-20">
                     </div>
-                    <div class="menu-item df-aic-jusb" @click="isShow = false, $go(2,'/team')">
+                    <div class="menu-item df-aic-jusb" @click="isShow = false, $go(2,'/community')">
                         <div class="df-aic">
-                            <img src="@common/nav2-ac.png" alt="" class="img-40" v-if="url == 'team'">
+                            <img src="@common/nav2-ac.png" alt="" class="img-40" v-if="url == 'community'">
                             <img src="@common/nav2.png" alt="" class="img-40" v-else>
-                            <span class="fsz-28 fw-b ml-10" :class="{'color-yellow': url == 'team'}">{{ $t('社区') }}</span>
+                            <span class="fsz-28 fw-b ml-10" :class="{'color-yellow': url == 'community'}">{{ $t('社区') }}</span>
                         </div>
                         <img src="@common/nav-arrow.png" alt="" class="img-20 ml-20">
                     </div>

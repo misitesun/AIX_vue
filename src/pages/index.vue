@@ -233,7 +233,7 @@
         </section>
 
         <!-- 模块六：底部悬浮 TabBar -->
-        <home-tab-bar active="index" @change="handleTabChange" />
+        <home-tab-bar active="index" />
 
         <!-- 模块七：首页弹窗。公告优先展示，避免与收益预警同时叠加。 -->
         <system-announcement-popup
@@ -745,15 +745,6 @@ export default {
                 console.log('购买理财产品失败', error)
             } finally {
                 this.isSubmitting = false
-            }
-        },
-        handleTabChange(tab) {
-            if (tab === 'node') {
-                this.$go(2, '/node')
-            } else if (tab === 'assets') {
-                this.$go(2, '/assets')
-            } else if (tab === 'mine') {
-                this.$go(2, '/mine')
             }
         },
         // 仅拆分整数与小数以匹配设计稿字号，不改变接口原始值。

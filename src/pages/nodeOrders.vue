@@ -92,7 +92,7 @@
                                 </div>
                                 <div class="node-order-metric node-order-metric-cycle">
                                     <div class="node-order-metric-value">
-                                        <template v-if="order.stakeDays > 0">
+                                        <template v-if="order.ccy !== 'balance_usdt' && order.stakeDays > 0">
                                             {{ order.elapsedDays }}/{{ order.stakeDays }}{{ $t('天') }}
                                         </template>
                                         <template v-else>{{ $t('永久') }}</template>
@@ -191,6 +191,7 @@ export default {
             const stakeDays = Number(order.stake_days) || 0
             return {
                 id: order.id,
+                ccy: order.ccy,
                 nodeName: order.node_product && order.node_product.name
                     ? order.node_product.name
                     : this.$t('无数据'),

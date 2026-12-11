@@ -117,7 +117,7 @@
         </main>
 
         <!-- 公共模块：固定悬浮底部 TabBar -->
-        <home-tab-bar active="node" @change="handleTabChange" />
+        <home-tab-bar active="node" />
         <transaction-auth-popup
             v-if="showNodeAuth"
             :title="$t('确认认购')"
@@ -334,15 +334,6 @@ export default {
             }).then(() => {
                 this.$router.push({ name: 'bindEmail' })
             }).catch(() => {})
-        },
-        handleTabChange(tab) {
-            if (tab === 'index') {
-                this.$go(2, '/index')
-            } else if (tab === 'assets') {
-                this.$go(2, '/assets')
-            } else if (tab === 'mine') {
-                this.$go(2, '/mine')
-            }
         },
     },
 }

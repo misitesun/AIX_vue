@@ -1,49 +1,34 @@
 <template>
-    <nav class="home-tab-bar df-aic-jusb" :aria-label="$t('首页')">
-        <button
-            type="button"
+    <nav class="home-tab-bar" :aria-label="$t('主导航')">
+        <router-link
+            v-for="tab in tabs"
+            :key="tab.name"
+            :to="tab.name === 'community' && active === 'community' ? $route.fullPath : { name: tab.name }"
             class="home-tab-bar-item df-aic-jucen"
-            :class="{ active: active === 'index' }"
-            :aria-current="active === 'index' ? 'page' : null"
-            @click="$emit('change', 'index')"
+            :class="{ active: active === tab.name, 'community-tab': tab.name === 'community' }"
+            :aria-current="active === tab.name ? 'page' : null"
         >
-            <img v-if="active === 'index'" src="@img/home-nav-home.png" alt="" />
-            <span>{{ $t('首页') }}</span>
-        </button>
-        <button
-            type="button"
-            class="home-tab-bar-item df-aic-jucen"
-            :class="{ active: active === 'node' }"
-            :aria-current="active === 'node' ? 'page' : null"
-            @click="$emit('change', 'node')"
-        >
-            <img v-if="active === 'node'" src="@img/node-tab-active.svg" alt="" />
-            <span>{{ $t('节点') }}</span>
-        </button>
-        <button
-            type="button"
-            class="home-tab-bar-item df-aic-jucen"
-            :class="{ active: active === 'assets' }"
-            :aria-current="active === 'assets' ? 'page' : null"
-            @click="$emit('change', 'assets')"
-        >
-            <img v-if="active === 'assets'" src="@img/asset-nav-active.svg" alt="" />
-            <span>{{ $t('资产') }}</span>
-        </button>
-        <button
-            type="button"
-            class="home-tab-bar-item df-aic-jucen"
-            :class="{ active: active === 'mine' }"
-            :aria-current="active === 'mine' ? 'page' : null"
-            @click="$emit('change', 'mine')"
-        >
-            <img v-if="active === 'mine'" src="@img/mine-tab-active.svg" alt="" />
-            <span>{{ $t('我的') }}</span>
-        </button>
+            <img v-if="active === tab.name" :src="tab.icon" alt="" />
+            <span>{{ $t(tab.label) }}</span>
+        </router-link>
     </nav>
 </template>
 
 <script>
+import homeIcon from '@img/home-nav-home.png'
+import nodeIcon from '@img/node-tab-active.svg'
+import communityIcon from '@img/community/tab-active.svg'
+import assetsIcon from '@img/asset-nav-active.svg'
+import mineIcon from '@img/mine-tab-active.svg'
+
+const tabs = [
+    { name: 'index', label: '首页', icon: homeIcon },
+    { name: 'node', label: '节点', icon: nodeIcon },
+    { name: 'community', label: '社区', icon: communityIcon },
+    { name: 'assets', label: '资产', icon: assetsIcon },
+    { name: 'mine', label: '我的', icon: mineIcon },
+]
+
 export default {
     name: 'HomeTabBar',
     props: {
@@ -51,9 +36,12 @@ export default {
             type: String,
             default: 'index',
             validator(value) {
-                return ['index', 'node', 'assets', 'mine'].includes(value)
+                return tabs.some(tab => tab.name === value)
             },
         },
+    },
+    data() {
+        return { tabs }
     },
 }
 </script>
@@ -68,7 +56,10 @@ export default {
     z-index: 99;
     width: 690px;
     height: 98px;
-    padding: 0 20px;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    align-items: center;
+    padding: 0 10px;
     transform: translateX(-50%);
     border-radius: 999px;
     background: rgba(255, 255, 255, 0.10);
@@ -76,34 +67,40 @@ export default {
     -webkit-backdrop-filter: blur(10px);
 
     .home-tab-bar-item {
-        width: 152px;
-        height: 70px;
-        margin: 0;
-        padding: 0;
-        border: 0;
+        min-width: 0;
+        height: 78px;
+        padding: 0 6px;
         border-radius: 999px;
-        outline: 0;
-        appearance: none;
-        -webkit-appearance: none;
-        background: transparent;
         color: rgba(255, 255, 255, 0.80);
-        font-family: inherit;
         font-size: 28px;
         font-weight: 500;
         line-height: 39px;
+        text-decoration: none;
+
+        span {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
 
         &.active {
-            height: 78px;
-            gap: 8px;
+            gap: 4px;
             background: #1261F3;
             color: #FFFFFF;
             font-size: 24px;
             line-height: 34px;
 
             img {
+                flex: 0 0 auto;
                 width: 52px;
                 height: 52px;
             }
+        }
+
+        &.community-tab img {
+            width: 46px;
+            height: 46px;
         }
     }
 }

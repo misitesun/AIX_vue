@@ -1,0 +1,12 @@
+<svg width="52" height="52" viewBox="0 0 52 52" fill="none" xmlns="http://www.w3.org/2000/svg">
+<circle cx="26" cy="26" r="26" fill="white" fill-opacity="0.1"/>
+<circle cx="26" cy="26" r="25.5" stroke="white" stroke-opacity="0.1"/>
+<g clip-path="url(#clip0_34683_4865)">
+<path d="M25.5 16L15 26.5L25.5 37M15 26.5H36" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke="white"/>
+</g>
+<defs>
+<clipPath id="clip0_34683_4865">
+<rect width="40" height="40" fill="white" transform="translate(6 6)"/>
+</clipPath>
+</defs>
+</svg>

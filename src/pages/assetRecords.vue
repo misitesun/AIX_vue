@@ -1,13 +1,13 @@
 <template>
-    <div class="asset-records-page">
+    <div class="asset-records-page" :class="{ 'is-assessment': isAssessment }">
         <!-- 公共模块：固定顶部返回导航 -->
         <van-nav-bar
-            :title="$t('资产记录')"
+            :title="$t(isAssessment ? '考核明细' : '资产记录')"
             :fixed="true"
-            :placeholder="true"
+            :placeholder="!isAssessment"
             :border="false"
             z-index="99"
-            @click-left="$go(1, 1)"
+            @click-left="goBack"
         >
             <template #left>
                 <span class="asset-records-back df-aic-jucen">
@@ -20,12 +20,13 @@
         <mescroll-vue
             ref="mescroll"
             class="asset-records-scroll"
+            :down="mescrollDown"
             :up="mescrollUp"
             @init="mescrollInit"
         >
             <main class="asset-records-content">
                 <!-- 模块一：资产流水、提现、划转、互转类型切换 -->
-                <nav class="asset-record-tabs" role="tablist">
+                <nav v-if="!isAssessment" class="asset-record-tabs" role="tablist">
                     <button
                         v-for="tab in recordTabs"
                         :key="tab.value"
@@ -93,7 +94,8 @@
                                         class="asset-record-amount"
                                         :class="record.isIncrease ? 'is-income' : 'is-expense'"
                                     >
-                                        {{ record.isIncrease ? '+' : '−' }}{{ record.amount }} {{ record.symbol }}
+                                        <template v-if="isAssessment">{{ record.amount }} {{ $t('分') }}</template>
+                                        <template v-else>{{ record.isIncrease ? '+' : '−' }}{{ record.amount }} {{ record.symbol }}</template>
                                     </div>
                                 </header>
                             </template>
@@ -197,7 +199,7 @@
                             </template>
                         </article>
                     </div>
-                    <no-data v-else></no-data>
+                    <no-data v-else-if="!isAssessment || hasLoadedAssessment"></no-data>
                 </section>
             </main>
         </mescroll-vue>
@@ -211,10 +213,19 @@ const RECORD_TYPES = ['asset', 'withdraw', 'transfer', 'memberTransfer']
 
 export default {
     name: 'AssetRecords',
+    props: {
+        assessmentTargetType: {
+            type: Number,
+            default: null,
+        },
+    },
     data() {
-        const queryType = String(this.$route.query.type || '')
+        const isAssessment = this.assessmentTargetType !== null
+        const queryType = isAssessment ? '' : String(this.$route.query.type || '')
         return {
             mescroll: null,
+            assessmentRequest: null,
+            hasLoadedAssessment: false,
             activeType: RECORD_TYPES.includes(queryType) ? queryType : 'asset',
             withdrawStatus: 1,
             crossTransferDirection: 1,
@@ -234,6 +245,11 @@ export default {
                 { value: 1, label: '转出' },
                 { value: 2, label: '转入' },
             ],
+            mescrollDown: isAssessment ? {
+                textInOffset: this.$t('下拉刷新'),
+                textOutOffset: this.$t('释放更新'),
+                textLoading: this.$t('加载中 ...'),
+            } : undefined,
             mescrollUp: {
                 callback: this.upCallback,
                 page: {
@@ -241,7 +257,7 @@ export default {
                     size: 20,
                 },
                 noMoreSize: 5,
-                htmlNodata: '',
+                htmlNodata: isAssessment ? `<p class="upwarp-nodata">${this.$t('没有更多了')}</p>` : '',
                 empty: {
                     use: false,
                 },
@@ -251,6 +267,7 @@ export default {
     },
     watch: {
         '$route.query.type'(value) {
+            if (this.isAssessment) return
             const nextType = RECORD_TYPES.includes(String(value)) ? String(value) : 'asset'
             if (nextType === this.activeType) return
             this.activeType = nextType
@@ -258,13 +275,29 @@ export default {
         },
     },
     computed: {
+        isAssessment() {
+            return this.assessmentTargetType !== null
+        },
         activeTransferDirection() {
             return this.activeType === 'transfer'
                 ? this.crossTransferDirection
                 : this.memberTransferDirection
         },
     },
+    beforeDestroy() {
+        this.assessmentRequest?.abort()
+        if (!this.mescroll) return
+        this.mescroll.destroy()
+        this.mescroll = null
+    },
     methods: {
+        goBack() {
+            if (this.isAssessment) {
+                this.$emit('back')
+                return
+            }
+            this.$go(1, 1)
+        },
         mescrollInit(mescroll) {
             this.mescroll = mescroll
         },
@@ -297,6 +330,12 @@ export default {
             this.mescroll && this.mescroll.resetUpScroll()
         },
         async upCallback(page, mescroll) {
+            if (this.mescroll !== mescroll) return
+            const request = this.isAssessment ? new AbortController() : null
+            if (request) {
+                this.assessmentRequest?.abort()
+                this.assessmentRequest = request
+            }
             try {
                 const pageParams = {
                     page_no: page.num,
@@ -304,7 +343,18 @@ export default {
                 }
                 let source = []
 
-                if (this.activeType === 'withdraw') {
+                if (request) {
+                    const res = await this.$http.get('/api/community/score_logs', {
+                        ...pageParams,
+                        target_type: this.assessmentTargetType,
+                    }, { signal: request.signal })
+                    if (request.signal.aborted || this.mescroll !== mescroll) return
+                    if (res.code !== 200 || !Array.isArray(res.data?.list)) {
+                        throw new Error('考核明细响应格式不匹配')
+                    }
+                    source = res.data.list
+                    this.hasLoadedAssessment = true
+                } else if (this.activeType === 'withdraw') {
                     const res = await this.$http.get('/api/withdraws', {
                         ...pageParams,
                         apply_status: this.withdrawStatus,
@@ -336,16 +386,33 @@ export default {
                         : []
                 }
 
+                if (this.mescroll !== mescroll) return
                 const currentPageRecords = source.map(item => this.mapRecord(item))
-                if (page.num === 1) this.records = []
-                this.records = this.records.concat(currentPageRecords)
-                this.$nextTick(() => mescroll.endSuccess(source.length))
+                this.records = pageParams.page_no === 1 ? currentPageRecords : this.records.concat(currentPageRecords)
+                await this.$nextTick()
+                if (this.mescroll !== mescroll || request?.signal.aborted) return
+                mescroll.endSuccess(source.length)
             } catch (error) {
-                console.log('资产记录加载失败', error)
+                if (this.mescroll !== mescroll || request?.signal.aborted) return
+                console.log('记录加载失败', error)
                 mescroll.endErr()
+                if (request && !error?.status) this.$toast(this.$t('加载失败'))
+            } finally {
+                if (request && this.assessmentRequest === request) this.assessmentRequest = null
             }
         },
         mapRecord(item) {
+            if (this.isAssessment) {
+                const isIncrease = item.direction === 1
+                const amount = item.change_score
+                return {
+                    id: item.id,
+                    content: item.remark || '--',
+                    amount: amount == null ? '--' : `${isIncrease ? '+' : '−'}${amount}`,
+                    isIncrease,
+                    createdAt: item.created_at || '--',
+                }
+            }
             if (this.activeType === 'withdraw') {
                 return {
                     id: item.id,
@@ -720,6 +787,22 @@ export default {
                         }
                     }
 
+                }
+            }
+        }
+    }
+
+    &.is-assessment .asset-records-scroll {
+        .asset-record-list-section {
+            margin-top: 0;
+
+            .asset-record-heading {
+                width: 100%;
+
+                .asset-record-title h2 {
+                    max-width: none;
+                    overflow-wrap: anywhere;
+                    white-space: normal;
                 }
             }
         }

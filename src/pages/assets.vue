@@ -112,7 +112,7 @@
         </main>
 
         <!-- 公共模块：固定悬浮底部 TabBar -->
-        <home-tab-bar active="assets" @change="handleTabChange" />
+        <home-tab-bar active="assets" />
     </div>
 </template>
 
@@ -267,15 +267,6 @@ export default {
         },
         openAssetDetail(item) {
             this.$router.push(`/assets/${item.id}`)
-        },
-        handleTabChange(tab) {
-            if (tab === 'index') {
-                this.$go(2, '/index')
-            } else if (tab === 'node') {
-                this.$go(2, '/node')
-            } else if (tab === 'mine') {
-                this.$go(2, '/mine')
-            }
         },
         getDisplayValue(value) {
             return value === undefined || value === null || value === ''
