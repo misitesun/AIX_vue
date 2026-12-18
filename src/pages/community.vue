@@ -967,6 +967,7 @@ export default {
             form.append('upload', file)
             const res = await this.$http.post('/api/uploads', form, {
                 signal,
+                timeout: 60000,
                 skipAuth: true,
                 skipUnauthorizedRedirect: true,
             })
