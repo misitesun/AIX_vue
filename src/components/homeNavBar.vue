@@ -74,6 +74,7 @@
                 >
                     <img src="@img/home-header-setup.png" alt="" />
                 </button>
+                <ai-customer-service />
             </div>
         </header>
 
@@ -89,6 +90,7 @@
 </template>
 
 <script>
+import AiCustomerService from '@/components/aiCustomerService'
 import CheckinPopup from '@/components/checkinPopup'
 import checkinPendingIcon from '@img/home-header-profile.png'
 import checkinDoneIcon from '@img/asset-header-status.png'
@@ -112,6 +114,7 @@ const LANGUAGE_OPTIONS = [
 export default {
     name: 'HomeNavBar',
     components: {
+        AiCustomerService,
         CheckinPopup,
     },
     props: {

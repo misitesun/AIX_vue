@@ -17,9 +17,10 @@
             controlslist="nodownload noplaybackrate noremoteplayback"
             @canplay="handleCanPlay"
             @playing="startCountdown"
-            @pause="pauseCountdown"
-            @waiting="pauseCountdown"
-            @seeking="pauseCountdown"
+            @pause="pauseCountdown()"
+            @waiting="pauseCountdown()"
+            @seeking="pauseCountdown(false)"
+            @seeked="startCountdown"
             @error="handleVideoError"
             @webkitbeginfullscreen="syncFullscreenState"
             @webkitendfullscreen="syncFullscreenState"
@@ -163,6 +164,9 @@ import {
 const CHECKIN_VIDEO_INFO_KEY = 'aix-checkin-video-info'
 const CHECKIN_SUCCESS_PENDING_KEY = 'aix-checkin-success-pending'
 const CHECKIN_SUCCESS_EVENT = 'aix-checkin-success'
+// 循环回到起点时不补算跨越跳转的区间，缩短采样间隔以减少片尾误差。
+const WATCH_SAMPLE_MS = 100
+const WATCH_TOLERANCE_MS = 250
 
 export default {
     name: 'CheckinVideo',
@@ -217,6 +221,7 @@ export default {
         this.updateVideoWalletEnvironment()
         window.addEventListener('ethereum#initialized', this.updateVideoWalletEnvironment)
         window.addEventListener(NATIVE_CHECKIN_VIDEO_EVENT, this.handleNativeVideoResult)
+        document.addEventListener('visibilitychange', this.handleWatchVisibility)
         this.addFullscreenListeners()
         this.loadVideoInfo()
     },
@@ -226,6 +231,7 @@ export default {
         if (this.copyFeedbackTimer) window.clearTimeout(this.copyFeedbackTimer)
         window.removeEventListener('ethereum#initialized', this.updateVideoWalletEnvironment)
         window.removeEventListener(NATIVE_CHECKIN_VIDEO_EVENT, this.handleNativeVideoResult)
+        document.removeEventListener('visibilitychange', this.handleWatchVisibility)
         this.clearNativeOpenTimer()
         if (this.nativeRequestId && supportsNativeCheckinVideo()) {
             try {
@@ -377,6 +383,9 @@ export default {
         },
         applyVideoInfo(info) {
             this.clearVideoDownload()
+            this.stopCountdown()
+            this._watchedMs = 0
+            this.isPlaying = false
             this.useNativeVideo = supportsNativeCheckinVideo()
             this.videoInfo = {
                 video_url: String(info.video_url || ''),
@@ -644,31 +653,76 @@ export default {
                 console.log('退出全屏失败', error)
             }
         },
-        // 仅在视频实际播放时递减，暂停或被系统中断时会同步停止计时。
+        // 定时器只采样。每段连续播放都从同一起点计算，回调延迟不会少扣整秒。
         startCountdown() {
             const video = this.$refs.videoPlayer
-            if (!video || video.paused || video.seeking || this.hasVideoError) return
+            if (this._videoDisposed || this.useNativeVideo || !video || video.paused || video.seeking || this.hasVideoError) return
             this.isPlaying = true
-            if (this.isSubmitting || this.remainingSeconds <= 0) return
-            if (this.countdownTimer) return
-
-            this.countdownTimer = window.setInterval(() => {
-                const player = this.$refs.videoPlayer
-                if (!this.isPlaying || this.isSubmitting || !player || player.paused
-                    || player.seeking || player.readyState < 3 || document.hidden) return
-
-                this.remainingSeconds = Math.max(0, this.remainingSeconds - 1)
-                if (this.remainingSeconds === 0) this.stopCountdown()
-            }, 1000)
+            if (document.hidden || this.isSubmitting || this.remainingSeconds <= 0 || this.countdownTimer !== null) return
+            this._watchSegment = null
+            this.updateCountdown()
+            this.countdownTimer = window.setInterval(this.updateCountdown, WATCH_SAMPLE_MS)
         },
-        pauseCountdown() {
+        updateCountdown() {
+            const video = this.$refs.videoPlayer
+            if (!this.isPlaying || this.isSubmitting || !video || video.paused
+                || video.seeking || video.readyState < 3 || document.hidden) {
+                this._watchSegment = null
+                return
+            }
+            this.recordWatchProgress(video)
+            if (this.remainingSeconds === 0) this.stopCountdown()
+        },
+        startWatchSegment(position, tick) {
+            this._watchSegment = { base: this._watchedMs, position, tick, lastPosition: position, lastTick: tick }
+        },
+        recordWatchProgress(video) {
+            if (!Number.isFinite(video.currentTime)) {
+                this._watchSegment = null
+                return
+            }
+            // 秒转毫秒，保留微秒精度，避免多次暂停累积取整误差。
+            const position = Math.round(video.currentTime * 1e6) / 1000
+            const tick = window.performance.now()
+            const segment = this._watchSegment
+            if (!segment) return this.startWatchSegment(position, tick)
+            const media = position - segment.position
+            const elapsed = tick - segment.tick
+            // 循环、跳播和停帧只重设起点，已累计的不足一秒部分仍然保留。
+            if (position < segment.lastPosition || tick < segment.lastTick
+                || media > elapsed + WATCH_TOLERANCE_MS
+                || (position === segment.lastPosition && tick - segment.lastTick > WATCH_TOLERANCE_MS)) {
+                return this.startWatchSegment(position, tick)
+            }
+            if (position === segment.lastPosition) return
+            segment.lastPosition = position
+            segment.lastTick = tick
+            const required = this.videoInfo.watch_seconds * 1000
+            this._watchedMs = Math.min(required, segment.base + Math.min(media, elapsed))
+            this.remainingSeconds = Math.ceil((required - this._watchedMs) / 1000)
+            // 进度落后一整秒后重新取起点，避免卡顿时间被后续跳播抵扣。
+            if (elapsed - media >= 1000) this.startWatchSegment(position, tick)
+        },
+        handleWatchVisibility() {
+            if (document.hidden) {
+                this.stopCountdown(true)
+            } else if (this.isPlaying) {
+                this.startCountdown()
+            }
+        },
+        pauseCountdown(settle = true) {
             this.isPlaying = false
-            this.stopCountdown()
+            this.stopCountdown(settle)
         },
-        stopCountdown() {
-            if (!this.countdownTimer) return
+        stopCountdown(settle = false) {
+            if (this.countdownTimer === null) return
             window.clearInterval(this.countdownTimer)
             this.countdownTimer = null
+            const video = this.$refs.videoPlayer
+            if (settle && this._watchSegment && video && !video.seeking && !this.hasVideoError) {
+                this.recordWatchProgress(video)
+            }
+            this._watchSegment = null
         },
         // 仅在用户结束观看并关闭页面时提交签到；请求不会阻塞页面返回。
         async submitCheckinOnClose() {

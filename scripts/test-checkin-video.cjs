@@ -118,6 +118,131 @@ function page(native = true, options = {}) {
     return { state, sent, posts, navigation, timers, result, component, events, context, session, downloads, copies, toasts, messages, videoPage, body, requests, objectURLs, revokedURLs }
 }
 const flush = () => new Promise(setImmediate)
+
+// Independently advance the media and monotonic clocks, including when the
+// browser suspends all timers between visibility changes.
+function htmlPlayback(seconds = 60) {
+    const p = page(false)
+    const { state, context: { window, document } } = p
+    let now = 0
+    const intervals = new Map(), listeners = new Map()
+    window.performance = { now: () => now }
+    let intervalId = 0
+    window.setInterval = fn => { intervals.set(++intervalId, fn); return intervalId }
+    window.clearInterval = id => intervals.delete(id)
+    document.addEventListener = (type, fn) => listeners.set(type, fn)
+    document.removeEventListener = (type, fn) => {
+        if (listeners.get(type) === fn) listeners.delete(type)
+    }
+    p.session.set('aix-checkin-video-info', JSON.stringify({ video_url: 'https://example.com/video.mp4', watch_seconds: seconds }))
+    p.component.mounted.call(state)
+    const video = state.$refs.videoPlayer = {
+        currentTime: 0, readyState: 4, paused: false, seeking: false,
+        pause() { this.paused = true },
+    }
+    function advance(mediaMs, elapsedMs, sample = true) {
+        video.currentTime += mediaMs / 1000
+        now += elapsedMs
+        if (sample) for (const fn of intervals.values()) fn()
+    }
+    function hide(hidden) {
+        document.hidden = hidden
+        listeners.get('visibilitychange')()
+    }
+    state.startCountdown()
+    return { ...p, video, advance, hide, intervals, listeners }
+}
+
+test('H5 counts 60s at 1x even with irregular or delayed timer callbacks', () => {
+    for (const [step, delay] of [[100, 0], [100, 10], [100, 25], [100, 50], [100, 80], [500, 300], [3000, 0]]) {
+        const p = htmlPlayback()
+        for (let i = 1; i * step <= 60000; i++) {
+            p.advance(step, step + (i % 2 ? delay : -delay))
+            assert.equal(p.state.remainingSeconds, Math.ceil((60000 - i * step) / 1000))
+        }
+        assert.equal(p.state.canClose, true)
+        assert.equal(p.intervals.size, 0)
+        assert.deepEqual(p.posts, [])
+        p.state.handleClose()
+        assert.deepEqual(p.posts, ['/api/sign_logs'])
+    }
+})
+
+test('H5 limits credit to elapsed time and does not count a frozen frame or a seek', () => {
+    const p = htmlPlayback(3)
+    p.advance(1000, 900)
+    assert.equal(p.state.remainingSeconds, 3)
+    p.advance(1000, 1100)
+    assert.equal(p.state.remainingSeconds, 1)
+    p.advance(0, 30000)
+    p.advance(15000, 500)
+    p.advance(-17000, 500)
+    assert.equal(p.state.canClose, false)
+    p.state.handleClose()
+    assert.deepEqual(p.posts, [])
+    p.advance(1000, 1000)
+    assert.equal(p.state.canClose, true)
+})
+
+test('H5 cannot spend stalled time on a later jump, even if the video advanced slightly', () => {
+    const p = htmlPlayback(5)
+    p.advance(1000, 10000)
+    p.advance(5000, 100)
+    assert.equal(p.state.remainingSeconds, 4)
+    p.advance(4000, 4000)
+    assert.equal(p.state.canClose, true)
+})
+
+test('H5 keeps partial seconds over pauses, waiting, seeking and hidden playback', () => {
+    const p = htmlPlayback(2)
+    p.advance(400, 400, false)
+    p.video.paused = true
+    p.state.pauseCountdown()
+    p.advance(0, 6000)
+    p.video.paused = false
+    p.state.startCountdown()
+    p.advance(300, 300, false)
+    p.video.readyState = 2
+    p.state.pauseCountdown()
+    p.advance(0, 5000)
+    p.video.readyState = 4
+    p.state.startCountdown()
+    p.advance(300, 300, false)
+    p.hide(true)
+    assert.equal(p.state.remainingSeconds, 1)
+    assert.equal(p.intervals.size, 0)
+    p.advance(15000, 15000)
+    p.hide(false)
+    p.advance(500, 500)
+    p.video.seeking = true
+    p.video.currentTime += 10
+    p.state.pauseCountdown(false)
+    p.advance(0, 5000)
+    p.video.seeking = false
+    p.state.startCountdown()
+    p.advance(499, 499)
+    assert.equal(p.state.canClose, false)
+    p.advance(1, 1)
+    assert.equal(p.state.canClose, true)
+})
+
+test('H5 resets the sample after unavailable media and cleans up on destruction', () => {
+    const p = htmlPlayback(2)
+    p.advance(500, 500)
+    p.video.readyState = 2
+    p.advance(4000, 4000)
+    p.video.readyState = 4
+    p.advance(3000, 3000)
+    p.advance(500, 500)
+    assert.equal(p.state.remainingSeconds, 1)
+    p.component.beforeDestroy.call(p.state)
+    assert.equal(p.listeners.has('visibilitychange'), false)
+    assert.equal(p.intervals.size, 0)
+    p.advance(5000, 5000)
+    assert.equal(p.state.remainingSeconds, 1)
+    assert.deepEqual(p.posts, [])
+})
+
 test('native request sends source, required seconds and localized labels; ACK clears timeout', () => {
     const p = page()
     assert.equal(p.sent.length, 1)
